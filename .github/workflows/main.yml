@@ -35,6 +35,10 @@ jobs:
             cp -f icon-*.png app/src/main/assets/ 2>/dev/null || true
           fi
 
+          if [ -f app/src/main/assets/alohda-release.jks ]; then
+            mv app/src/main/assets/alohda-release.jks app/alohda-release.jks
+          fi
+
           if [ -f app/src/main/assets/icon-512.png ]; then
             cp app/src/main/assets/icon-512.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           elif [ -f app/src/main/assets/icon-192.png ]; then
@@ -71,7 +75,7 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' > app/build.gradle
+          cat << EOF > app/build.gradle
           plugins {
               id 'com.android.application'
           }
@@ -82,12 +86,21 @@ jobs:
                   applicationId 'com.alohda.app'
                   minSdk 24
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode ${{ github.run_number }}
+                  versionName '5.0.${{ github.run_number }}'
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('alohda-release.jks')
+                      storePassword 'Alohda2026Pass'
+                      keyAlias 'alohda'
+                      keyPassword 'Alohda2026Pass'
+                  }
               }
               buildTypes {
-                  debug {
+                  release {
                       minifyEnabled false
+                      signingConfig signingConfigs.release
                   }
               }
               compileOptions {
@@ -108,8 +121,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
-                  <item name="android:statusBarColor">#0f172a</item>
-                  <item name="android:navigationBarColor">#ffffff</item>
+                  <item name="android:statusBarColor">#070b14</item>
+                  <item name="android:navigationBarColor">#070b14</item>
               </style>
           </resources>
           EOF
@@ -156,6 +169,7 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -185,6 +199,20 @@ jobs:
                   webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
 
                   webView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                          if (url.startsWith("https://wa.me/") || url.startsWith("whatsapp://")) {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "تطبيق واتساب غير مثبت، استخدم زر النسخ", Toast.LENGTH_SHORT).show();
+                              }
+                              return true;
+                          }
+                          return false;
+                      }
+
                       @Override
                       public void onPageFinished(WebView view, String url) {
                           super.onPageFinished(view, url);
@@ -224,8 +252,13 @@ jobs:
                           fileCallback = filePathCallback;
                           Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                           intent.addCategory(Intent.CATEGORY_OPENABLE);
-                          intent.setType("*/*");
-                          startActivityForResult(Intent.createChooser(intent, "اختر ملف النسخة الاحتياطية"), 1001);
+                          String[] acceptTypes = fileChooserParams != null ? fileChooserParams.getAcceptTypes() : null;
+                          if (acceptTypes != null && acceptTypes.length > 0 && acceptTypes[0].startsWith("image/")) {
+                              intent.setType("image/*");
+                          } else {
+                              intent.setType("*/*");
+                          }
+                          startActivityForResult(Intent.createChooser(intent, "اختر ملفاً"), 1001);
                           return true;
                       }
                   });
@@ -298,13 +331,13 @@ jobs:
           }
           EOF
 
-      - name: Build APK
+      - name: Build Signed APK
         run: |
-          gradle assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk Alohda-Alshahria.apk
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Alohda-Alshahria-v5.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Alohda-Alshahria-APK
-          path: Alohda-Alshahria.apk
+          path: Alohda-Alshahria-v5.apk
